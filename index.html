@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Dispenser</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1a1d21; --muted: #6a7280;
+    --accent: #2563eb; --accent-text: #ffffff; --border: #e2e5ea;
+    --ok: #16a34a; --warn: #d97706; --err: #dc2626; --code-bg: #eef2f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --card: #1e2126; --text: #e8eaed; --muted: #9aa3af;
+      --accent: #3b82f6; --accent-text: #ffffff; --border: #33373e;
+      --ok: #4ade80; --warn: #fbbf24; --err: #f87171; --code-bg: #262a31;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex; justify-content: center; padding: 2rem 1rem;
+  }
+  main { width: 100%; max-width: 34rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 0.25rem; }
+  .sub { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.5rem; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem;
+  }
+  label { display: block; font-size: 0.85rem; color: var(--muted); margin: 0.6rem 0 0.2rem; }
+  input {
+    width: 100%; padding: 0.5rem 0.65rem; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--bg); color: var(--text); font-size: 0.95rem;
+  }
+  button {
+    background: var(--accent); color: var(--accent-text); border: none;
+    border-radius: 8px; padding: 0.7rem 1.4rem; font-size: 1rem;
+    cursor: pointer; font-weight: 600;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .row { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+  #codeDisplay {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 2.2rem; letter-spacing: 0.35em; text-align: center;
+    background: var(--code-bg); border-radius: 10px; padding: 1rem 0.5rem 1rem 0.85rem;
+    margin: 1rem 0; user-select: all;
+  }
+  #status { font-size: 0.9rem; min-height: 1.4em; }
+  #status.ok { color: var(--ok); }
+  #status.warn { color: var(--warn); }
+  #status.err { color: var(--err); }
+  .stats { display: flex; gap: 1.5rem; font-size: 0.9rem; color: var(--muted); }
+  .stats b { color: var(--text); font-size: 1.1rem; display: block; }
+  .bar { height: 6px; background: var(--code-bg); border-radius: 3px; margin-top: 0.75rem; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width 0.3s; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
+  .hint { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Code Dispenser</h1>
+  <div class="sub">Hands out unique 7-letter error-correcting codes. Each code is dispensed exactly once.</div>
+
+  <div class="card">
+    <div class="row">
+      <div style="flex:1; min-width: 12rem;">
+        <label for="userName">Your name (recorded with the code, optional)</label>
+        <input id="userName" placeholder="e.g. bvincent">
+      </div>
+      <button id="getBtn" style="margin-top:1.4rem;">Get a code</button>
+    </div>
+    <div id="codeDisplay" class="hidden"></div>
+    <div class="row hidden" id="copyRow">
+      <button class="secondary" id="copyBtn">Copy code</button>
+    </div>
+    <p id="status"></p>
+  </div>
+
+  <div class="card">
+    <div class="stats">
+      <div><b id="statTotal">–</b>total</div>
+      <div><b id="statUsed">–</b>used</div>
+      <div><b id="statLeft">–</b>remaining</div>
+      <div style="margin-left:auto;"><button class="secondary" id="refreshBtn" style="padding:0.35rem 0.9rem; font-size:0.85rem;">Refresh</button></div>
+    </div>
+    <div class="bar"><div id="barFill"></div></div>
+  </div>
+
+  <div class="card">
+    <details id="settings">
+      <summary>Settings (GitHub connection)</summary>
+      <label for="cfgOwner">Repository owner</label>
+      <input id="cfgOwner" placeholder="github-username">
+      <label for="cfgRepo">Repository name</label>
+      <input id="cfgRepo" placeholder="repo-name">
+      <label for="cfgBranch">Branch</label>
+      <input id="cfgBranch" placeholder="main">
+      <label for="cfgPath">FASTA file path in repo</label>
+      <input id="cfgPath" placeholder="example_codes_length_7.fasta">
+      <label for="cfgToken">Fine-grained personal access token (Contents: read &amp; write on this repo only)</label>
+      <input id="cfgToken" type="password" placeholder="github_pat_...">
+      <div class="row" style="margin-top:0.8rem;">
+        <button id="saveBtn" class="secondary">Save settings</button>
+      </div>
+      <p class="hint">The token is stored only in this browser (localStorage) and sent only to api.github.com. Create one at GitHub &rarr; Settings &rarr; Developer settings &rarr; Fine-grained tokens, scoped to just this repository with Contents read/write.</p>
+    </details>
+  </div>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const LS_KEY = "code-dispenser-config";
+  const API = "https://api.github.com";
+
+  function detectDefaults() {
+    // On <user>.github.io/<repo>/ we can guess owner and repo.
+    const d = { owner: "", repo: "", branch: "main", path: "example_codes_length_7.fasta" };
+    const host = location.hostname;
+    const m = host.match(/^([^.]+)\.github\.io$/);
+    if (m) {
+      d.owner = m[1];
+      const seg = location.pathname.split("/").filter(Boolean);
+      if (seg.length > 0) d.repo = seg[0];
+      else d.repo = host; // user/org pages site: repo is <user>.github.io
+    }
+    return d;
+  }
+
+  function loadConfig() {
+    let cfg = detectDefaults();
+    try { Object.assign(cfg, JSON.parse(localStorage.getItem(LS_KEY) || "{}")); } catch (e) {}
+    return cfg;
+  }
+
+  function saveConfig(cfg) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(cfg)); } catch (e) {}
+  }
+
+  function cfgFromForm() {
+    return {
+      owner: $("cfgOwner").value.trim(),
+      repo: $("cfgRepo").value.trim(),
+      branch: $("cfgBranch").value.trim() || "main",
+      path: $("cfgPath").value.trim() || "example_codes_length_7.fasta",
+      token: $("cfgToken").value.trim(),
+    };
+  }
+
+  function fillForm(cfg) {
+    $("cfgOwner").value = cfg.owner || "";
+    $("cfgRepo").value = cfg.repo || "";
+    $("cfgBranch").value = cfg.branch || "main";
+    $("cfgPath").value = cfg.path || "example_codes_length_7.fasta";
+    $("cfgToken").value = cfg.token || "";
+  }
+
+  function setStatus(msg, cls) {
+    const el = $("status");
+    el.textContent = msg;
+    el.className = cls || "";
+  }
+
+  async function ghFetch(cfg, path, opts) {
+    const res = await fetch(API + path, Object.assign({
+      headers: {
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + cfg.token,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    }, opts, {
+      headers: Object.assign({
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + cfg.token,
+        "X-GitHub-Api-Version": "2022-11-28",
+      }, (opts && opts.headers) || {}),
+    }));
+    return res;
+  }
+
+  async function getFasta(cfg) {
+    const res = await ghFetch(cfg,
+      `/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURIComponent(cfg.path)}?ref=${encodeURIComponent(cfg.branch)}`);
+    if (!res.ok) {
+      throw new Error(res.status === 401 ? "Token rejected (401). Check the token in Settings."
+        : res.status === 404 ? "File or repo not found (404). Check Settings."
+        : "GitHub API error " + res.status);
+    }
+    const data = await res.json();
+    const text = atob(data.content.replace(/\n/g, ""));
+    return { text, sha: data.sha };
+  }
+
+  function parseFasta(text) {
+    const lines = text.split("\n");
+    const records = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith(">")) {
+        records.push({ header: lines[i], seq: (lines[i + 1] || "").trim(), line: i });
+      }
+    }
+    return { lines, records };
+  }
+
+  function updateStats(records) {
+    const total = records.length;
+    const used = records.filter((r) => r.header.includes(" used=")).length;
+    $("statTotal").textContent = total.toLocaleString();
+    $("statUsed").textContent = used.toLocaleString();
+    $("statLeft").textContent = (total - used).toLocaleString();
+    $("barFill").style.width = total ? (100 * used / total) + "%" : "0";
+  }
+
+  async function refreshStats() {
+    const cfg = loadConfig();
+    if (!cfg.token || !cfg.owner || !cfg.repo) {
+      setStatus("Open Settings below and enter your GitHub details and token.", "warn");
+      $("settings").open = true;
+      return;
+    }
+    try {
+      const { text } = await getFasta(cfg);
+      updateStats(parseFasta(text).records);
+      setStatus("", "");
+    } catch (e) {
+      setStatus(e.message, "err");
+    }
+  }
+
+  async function claimCode() {
+    const cfg = loadConfig();
+    if (!cfg.token || !cfg.owner || !cfg.repo) {
+      setStatus("Open Settings below and enter your GitHub details and token.", "warn");
+      $("settings").open = true;
+      return;
+    }
+    const btn = $("getBtn");
+    btn.disabled = true;
+    setStatus("Requesting code…", "");
+    const name = ($("userName").value.trim() || "anonymous").replace(/\s+/g, "_");
+
+    try {
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const { text, sha } = await getFasta(cfg);
+        const { lines, records } = parseFasta(text);
+        updateStats(records);
+
+        const free = records.find((r) => !r.header.includes(" used="));
+        if (!free) {
+          setStatus("All codes have been used — none remaining.", "err");
+          return;
+        }
+
+        const stamp = new Date().toISOString();
+        lines[free.line] = free.header + " used=" + stamp + " by=" + name;
+        const newText = lines.join("\n");
+        const id = free.header.slice(1).split(" ")[0];
+
+        const putRes = await ghFetch(cfg,
+          `/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURIComponent(cfg.path)}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              message: `Dispense ${id} (${free.seq}) to ${name}`,
+              content: btoa(newText),
+              sha: sha,
+              branch: cfg.branch,
+            }),
+          });
+
+        if (putRes.ok) {
+          $("codeDisplay").textContent = free.seq;
+          $("codeDisplay").classList.remove("hidden");
+          $("copyRow").classList.remove("hidden");
+          setStatus("Code " + id + " is yours — it has been marked as used.", "ok");
+          updateStats(parseFasta(newText).records);
+          return;
+        }
+        if (putRes.status === 409 || putRes.status === 422) {
+          // Someone else committed first; re-fetch and try the next free code.
+          setStatus("Another user claimed a code at the same moment — retrying…", "warn");
+          await new Promise((r) => setTimeout(r, 400 * attempt + Math.random() * 400));
+          continue;
+        }
+        throw new Error("GitHub write failed (" + putRes.status + "). Does the token have Contents read & write?");
+      }
+      setStatus("Could not claim a code after several attempts — please try again.", "err");
+    } catch (e) {
+      setStatus(e.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  $("getBtn").addEventListener("click", claimCode);
+  $("refreshBtn").addEventListener("click", refreshStats);
+  $("saveBtn").addEventListener("click", () => {
+    saveConfig(cfgFromForm());
+    setStatus("Settings saved.", "ok");
+    refreshStats();
+  });
+  $("copyBtn").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("codeDisplay").textContent);
+      setStatus("Copied to clipboard.", "ok");
+    } catch (e) {
+      setStatus("Copy failed — select the code and copy manually.", "warn");
+    }
+  });
+
+  fillForm(loadConfig());
+  refreshStats();
+})();
+</script>
+</body>
+</html>

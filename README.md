@@ -39,7 +39,9 @@ code is correctable.
 
 ## Usage
 
-Enter your name (optional), click **Get a code**. The app:
+Enter your name (optional), choose how many codes you need (1–100), and click
+**Get codes**. Batch requests are claimed atomically in a single commit and can
+be copied to the clipboard or downloaded as a small FASTA file. The app:
 
 1. fetches the current FASTA and its git blob SHA,
 2. finds the first record without ` used=` in its header,

@@ -49,6 +49,12 @@
     background: var(--code-bg); border-radius: 10px; padding: 1rem 0.5rem 1rem 0.85rem;
     margin: 1rem 0; user-select: all;
   }
+  #codeDisplay.multi {
+    font-size: 1.3rem; letter-spacing: 0.2em; text-align: left;
+    padding: 0.9rem 1.2rem; white-space: pre; line-height: 1.9;
+    max-height: 16rem; overflow-y: auto;
+  }
+  #qty { width: 5.5rem; }
   #status { font-size: 0.9rem; min-height: 1.4em; }
   #status.ok { color: var(--ok); }
   #status.warn { color: var(--warn); }
@@ -73,11 +79,16 @@
         <label for="userName">Your name (recorded with the code, optional)</label>
         <input id="userName" placeholder="e.g. bvincent">
       </div>
-      <button id="getBtn" style="margin-top:1.4rem;">Get a code</button>
+      <div>
+        <label for="qty">How many</label>
+        <input id="qty" type="number" min="1" max="100" value="1">
+      </div>
+      <button id="getBtn" style="margin-top:1.4rem;">Get codes</button>
     </div>
     <div id="codeDisplay" class="hidden"></div>
     <div class="row hidden" id="copyRow">
-      <button class="secondary" id="copyBtn">Copy code</button>
+      <button class="secondary" id="copyBtn">Copy</button>
+      <button class="secondary hidden" id="downloadBtn">Download as FASTA</button>
     </div>
     <p id="status"></p>
   </div>
@@ -118,6 +129,7 @@
   const $ = (id) => document.getElementById(id);
   const LS_KEY = "code-dispenser-config";
   const API = "https://api.github.com";
+  let lastClaim = [];
 
   function detectDefaults() {
     // On <user>.github.io/<repo>/ we can guess owner and repo.
@@ -242,7 +254,8 @@
     }
     const btn = $("getBtn");
     btn.disabled = true;
-    setStatus("Requesting code…", "");
+    const count = Math.max(1, Math.min(100, parseInt($("qty").value, 10) || 1));
+    setStatus("Requesting " + (count === 1 ? "code…" : count + " codes…"), "");
     const name = ($("userName").value.trim() || "anonymous").replace(/\s+/g, "_");
 
     try {
@@ -251,22 +264,30 @@
         const { lines, records } = parseFasta(text);
         updateStats(records);
 
-        const free = records.find((r) => !r.header.includes(" used="));
-        if (!free) {
+        const free = records.filter((r) => !r.header.includes(" used=")).slice(0, count);
+        if (free.length === 0) {
           setStatus("All codes have been used — none remaining.", "err");
           return;
         }
+        if (free.length < count) {
+          setStatus("Only " + free.length + " codes remain — dispensing those.", "warn");
+        }
 
         const stamp = new Date().toISOString();
-        lines[free.line] = free.header + " used=" + stamp + " by=" + name;
+        for (const r of free) {
+          lines[r.line] = r.header + " used=" + stamp + " by=" + name;
+        }
         const newText = lines.join("\n");
-        const id = free.header.slice(1).split(" ")[0];
+        const ids = free.map((r) => r.header.slice(1).split(" ")[0]);
+        const msg = free.length === 1
+          ? `Dispense ${ids[0]} (${free[0].seq}) to ${name}`
+          : `Dispense ${free.length} codes (${ids[0]}–${ids[ids.length - 1]}) to ${name}`;
 
         const putRes = await ghFetch(cfg,
           `/repos/${cfg.owner}/${cfg.repo}/contents/${encodeURIComponent(cfg.path)}`, {
             method: "PUT",
             body: JSON.stringify({
-              message: `Dispense ${id} (${free.seq}) to ${name}`,
+              message: msg,
               content: btoa(newText),
               sha: sha,
               branch: cfg.branch,
@@ -274,10 +295,17 @@
           });
 
         if (putRes.ok) {
-          $("codeDisplay").textContent = free.seq;
-          $("codeDisplay").classList.remove("hidden");
+          lastClaim = free.map((r) => ({ id: r.header.slice(1).split(" ")[0], seq: r.seq }));
+          const disp = $("codeDisplay");
+          disp.textContent = free.length === 1 ? free[0].seq : free.map((r) => r.seq).join("\n");
+          disp.classList.toggle("multi", free.length > 1);
+          disp.classList.remove("hidden");
           $("copyRow").classList.remove("hidden");
-          setStatus("Code " + id + " is yours — it has been marked as used.", "ok");
+          $("downloadBtn").classList.toggle("hidden", free.length === 1);
+          $("copyBtn").textContent = free.length === 1 ? "Copy code" : "Copy all " + free.length;
+          setStatus(free.length === 1
+            ? "Code " + ids[0] + " is yours — it has been marked as used."
+            : free.length + " codes are yours (" + ids[0] + "–" + ids[ids.length - 1] + ") — all marked as used.", "ok");
           updateStats(parseFasta(newText).records);
           return;
         }
@@ -311,6 +339,14 @@
     } catch (e) {
       setStatus("Copy failed — select the code and copy manually.", "warn");
     }
+  });
+  $("downloadBtn").addEventListener("click", () => {
+    const fasta = lastClaim.map((c) => ">" + c.id + "\n" + c.seq).join("\n") + "\n";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([fasta], { type: "text/plain" }));
+    a.download = "my_codes.fasta";
+    a.click();
+    URL.revokeObjectURL(a.href);
   });
 
   fillForm(loadConfig());
